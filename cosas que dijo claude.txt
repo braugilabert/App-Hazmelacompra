@@ -1,0 +1,34 @@
+Hazmelacompra está preparada para desplegarse, y tienes el proyecto entero en hazmelacompra-completo.zip (el README explica el proceso). La imagen de Docker no se ha construido ni ejecutada, porque aquí no hay demonio de Docker. Validé con docker compose config que el compose es correcto, y probé por separado la app en modo producción, las copias y la web con las nuevas cabeceras de seguridad.
+
+Qué incluye el despliegue
+
+Tres contenedores: la app, Caddy con HTTPS automático (Let's Encrypt) y un servicio de copias de seguridad cada 24 h.
+Se arranca con cp .env.example .env, rellenando el fichero y luego docker compose up -d --build.
+La base de datos vive en un volumen y el esquema se actualiza solo al arrancar.
+
+Salvaguardas de producción
+
+La app se niega a arrancar si detecta contraseñas por defecto o de menos de 12 caracteres, un email de admin falso, una URL sin https:// o SMTP sin configurar. Probé que lista todos los problemas a la vez.
+Sin Stripe tampoco arranca. Es importante: sin él, el pago "demo" dejaría pedir gratis a cualquiera. Si lo quieres para pruebas hay que activarlo a propósito.
+La documentación interactiva de la API queda desactivada. Todas las páginas llevan cabeceras de seguridad (política de contenido, anti-clickjacking, HSTS).
+
+Copias de seguridad
+
+Son seguras aunque la app esté escribiendo. Probé con unas 1.400 escrituras simultáneas, comprobación de integridad y restauración.
+El volumen de copias está en el mismo disco que la base de datos. Si pierdes el servidor, pierdes las dos. El README explica cómo sacarlas fuera.
+El comando de restauración del README no está probado en un shell: mi prueba de esa parte fue bloqueada por una comprobación de seguridad del entorno. Lo que sí probé fue descomprimir una copia real y abrirla.
+
+Dos fallos que corregí al repasar mi trabajo
+
+Mi primera guía de restauración estaba mal: usaba un servicio que no tiene montado el volumen de copias.
+Los logs de acceso del servidor guardaban las URLs completas, es decir, los enlaces de verificación y de recuperación de contraseña con su token. Ahora se ocultan, y lo comprobé.
+
+Antes de abrir al público, haz el primer despliegue con calma, mirando docker compose logs app. Haz una compra completa con claves de prueba de Stripe (sk_test_...) antes de pasar a sk_live_....
+
+Siguen pendientes los reembolsos de pedidos cancelados tras pagar y los catálogos reales de cada supermercado. Los precios actuales son de ejemplo, y de ahí depende que el servicio sirva de verdad. ¿Quieres que le dé una vuelta a cómo conseguir esos catálogos?
+
+Qué haré en cuanto lo tenga
+
+Reembolsos: al cancelarse un pedido ya pagado, el dinero se devuelve por Stripe y se avisa al cliente por email. Los reembolsos fallidos se pueden reintentar sin riesgo de devolver dos veces. El panel de administración permite además reembolsos parciales, por ejemplo por un producto que faltó. También cubrirá el caso en que alguien paga justo después de cancelar.
+Catálogos: una importación por CSV desde el panel de administración, con vista previa antes de aplicar. Acepta el formato de Excel en español (; como separador y coma decimal) y no aplica nada si alguna fila tiene errores.
+De dónde sacar los precios: el CSV tendrá que venir de un acuerdo o feed oficial de cada tienda, o de tiendas pequeñas que te lo faciliten. No haré scraping de supermercados: incumple sus condiciones de uso y desde este entorno ni se puede acceder a esas webs.
