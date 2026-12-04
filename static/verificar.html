@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Hazmelacompra · Confirmar email</title>
+<style>
+  :root { --verde:#1f8a4c; --verde-osc:#166538; --fondo:#f5f7f6; --borde:#dfe5e1; --txt:#1b2a22; --rojo:#b3261e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--fondo); color:var(--txt); }
+  header { background:var(--verde); color:#fff; padding:14px 16px; }
+  header h1 { margin:0; font-size:1.25rem; }
+  main { max-width:400px; margin:32px auto; padding:0 16px; }
+  .card { background:#fff; border:1px solid var(--borde); border-radius:12px; padding:20px; text-align:center; }
+  .icono { font-size:2.4rem; line-height:1; }
+  h2 { margin:10px 0 6px; font-size:1.1rem; }
+  p { margin:6px 0; font-size:.92rem; color:#43534a; }
+  a.btn { display:inline-block; margin-top:14px; background:var(--verde); color:#fff; text-decoration:none; padding:10px 18px; border-radius:8px; }
+  .err h2 { color:var(--rojo); }
+</style>
+</head>
+<body>
+<header><h1>🛒 Hazmelacompra</h1></header>
+<main>
+  <section class="card" id="caja">
+    <div class="icono">⏳</div>
+    <h2>Confirmando tu email…</h2>
+  </section>
+</main>
+<script>
+const caja = document.getElementById('caja');
+function mostrar(icono, titulo, texto, enlace) {
+  caja.innerHTML = `<div class="icono">${icono}</div><h2></h2><p></p>${enlace ? `<a class="btn" href="${enlace[0]}"></a>` : ''}`;
+  caja.querySelector('h2').textContent = titulo; caja.querySelector('p').textContent = texto;
+  if (enlace) caja.querySelector('a').textContent = enlace[1];
+  caja.className = 'card' + (icono === '⚠️' ? ' err' : '');
+}
+// El token llega en la URL; se quita de la barra de direcciones y se confirma con un POST
+// (abrir el enlace por sí solo no cambia nada, así los escáneres de correo no lo gastan)
+const token = new URLSearchParams(location.search).get('token');
+history.replaceState(null, '', '/verificar');
+(async () => {
+  if (!token) return mostrar('⚠️', 'Enlace incompleto', 'Abre el enlace tal y como aparece en el correo, o pide uno nuevo desde la tienda.', ['/', 'Ir a la tienda']);
+  try {
+    const r = await fetch('/api/verificar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) return mostrar('✅', '¡Email confirmado!', 'Ya puedes hacer pedidos en Hazmelacompra.', ['/', 'Ir a la tienda']);
+    if (r.status === 429) return mostrar('⚠️', 'Demasiados intentos', d.detail || 'Inténtalo de nuevo más tarde.');
+    mostrar('⚠️', 'No hemos podido confirmarlo', (d.detail || 'El enlace no es válido.') + ' Si ya lo confirmaste, entra en la tienda con normalidad; si no, pide un correo nuevo desde allí.', ['/', 'Ir a la tienda']);
+  } catch (e) {
+    mostrar('⚠️', 'Sin conexión', 'No hemos podido contactar con el servidor. Inténtalo de nuevo.');
+  }
+})();
+</script>
+</body>
+</html>

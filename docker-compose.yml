@@ -1,0 +1,59 @@
+# Hazmelacompra en producción: la app + Caddy (HTTPS automático) + copias de seguridad diarias.
+#   cp .env.example .env   (y rellénalo)
+#   docker compose up -d --build
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HAZMELACOMPRA_ENV: production          # activa las comprobaciones estrictas al arrancar
+      HAZMELACOMPRA_DB: /data/hazmelacompra.db
+      HAZMELACOMPRA_TRUST_PROXY: "1"         # solo Caddy habla con la app: puede fiarse de X-Forwarded-For
+      HAZMELACOMPRA_PUBLIC_URL: https://${DOMINIO:?define DOMINIO en el fichero .env}
+    volumes:
+      - datos:/data
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMINIO: ${DOMINIO:?define DOMINIO en el fichero .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data        # certificados: no los pierdas o Let's Encrypt limitará las emisiones
+      - caddy_config:/config
+
+  backup:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      - app
+    command: ["python", "backup.py", "/backups", "--cada-horas", "24", "--conservar", "14"]
+    environment:
+      HAZMELACOMPRA_DB: /data/hazmelacompra.db
+    volumes:
+      - datos:/data
+      - backups:/backups
+
+volumes:
+  datos:
+  backups:
+  caddy_data:
+  caddy_config:

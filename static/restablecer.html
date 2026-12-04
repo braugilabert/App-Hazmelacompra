@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Hazmelacompra · Recuperar contraseña</title>
+<style>
+  :root { --verde:#1f8a4c; --verde-osc:#166538; --fondo:#f5f7f6; --borde:#dfe5e1; --txt:#1b2a22; --rojo:#b3261e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--fondo); color:var(--txt); }
+  header { background:var(--verde); color:#fff; padding:14px 16px; }
+  header h1 { margin:0; font-size:1.25rem; }
+  main { max-width:400px; margin:32px auto; padding:0 16px; }
+  .card { background:#fff; border:1px solid var(--borde); border-radius:12px; padding:18px; }
+  h2 { margin:0 0 6px; font-size:1.1rem; }
+  p { margin:6px 0; font-size:.92rem; color:#43534a; }
+  label { display:block; font-size:.85rem; margin:12px 0 3px; color:#43534a; }
+  input { width:100%; padding:9px; border:1px solid var(--borde); border-radius:8px; font:inherit; }
+  button { width:100%; margin-top:14px; cursor:pointer; border:none; border-radius:8px; padding:10px; font-size:.95rem; background:var(--verde); color:#fff; }
+  button:disabled { background:#a9b8af; cursor:not-allowed; }
+  .msg { margin-top:12px; padding:10px; border-radius:8px; font-size:.9rem; display:none; }
+  .msg.ok { background:#e8f3ec; border:1px solid #bfe0cb; display:block; }
+  .msg.err { background:#fdecea; border:1px solid #f3b8b1; color:var(--rojo); display:block; }
+  a { color:var(--verde-osc); }
+  .pie { margin-top:14px; font-size:.85rem; text-align:center; }
+</style>
+</head>
+<body>
+<header><h1>🛒 Hazmelacompra</h1></header>
+<main>
+  <section class="card" id="pedir">
+    <h2>¿Has olvidado tu contraseña?</h2>
+    <p>Escribe tu email y te enviaremos un enlace para elegir una nueva.</p>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="email" placeholder="tu@email.com">
+    <button id="enviar">Enviar enlace</button>
+    <div class="msg" id="msgPedir"></div>
+  </section>
+
+  <section class="card" id="nueva" style="display:none">
+    <h2>Elige una contraseña nueva</h2>
+    <p>Mínimo 8 caracteres. Al cambiarla se cerrarán tus sesiones abiertas.</p>
+    <label for="p1">Contraseña nueva</label>
+    <input id="p1" type="password" autocomplete="new-password">
+    <label for="p2">Repítela</label>
+    <input id="p2" type="password" autocomplete="new-password">
+    <button id="guardar">Cambiar contraseña</button>
+    <div class="msg" id="msgNueva"></div>
+  </section>
+
+  <p class="pie" id="pie"><a href="/">Volver al inicio</a> · <a href="/repartidor">Repartidores</a> · <a href="/admin">Administración</a></p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+function msg(id, texto, ok) { const m = $(id); m.textContent = texto; m.className = 'msg ' + (ok ? 'ok' : 'err'); }
+async function post(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, d };
+}
+
+// El token llega en la URL; se guarda en memoria y se quita de la barra de direcciones
+let token = new URLSearchParams(location.search).get('token');
+if (token) {
+  history.replaceState(null, '', '/restablecer');
+  $('pedir').style.display = 'none'; $('nueva').style.display = 'block';
+}
+
+$('enviar').onclick = async () => {
+  const email = $('email').value.trim();
+  if (!email) return msg('msgPedir', 'Escribe tu email.', false);
+  $('enviar').disabled = true;
+  const r = await post('/api/recuperar', { email });
+  $('enviar').disabled = false;
+  if (r.ok) msg('msgPedir', r.d.mensaje + ' Revisa también la carpeta de spam.', true);
+  else msg('msgPedir', r.status === 429 ? (r.d.detail || 'Demasiados intentos.') : 'No se pudo enviar. Revisa el email e inténtalo de nuevo.', false);
+};
+$('guardar').onclick = async () => {
+  if ($('p1').value.length < 8) return msg('msgNueva', 'La contraseña debe tener al menos 8 caracteres.', false);
+  if ($('p1').value !== $('p2').value) return msg('msgNueva', 'Las contraseñas no coinciden.', false);
+  $('guardar').disabled = true;
+  const r = await post('/api/restablecer', { token, password: $('p1').value });
+  if (!r.ok) {
+    $('guardar').disabled = false;
+    return msg('msgNueva', r.status === 422 ? 'Revisa la contraseña (8 caracteres o más).' : (r.d.detail || 'No se pudo cambiar la contraseña.'), false);
+  }
+  token = null; $('p1').value = $('p2').value = '';
+  const destino = { repartidor: ['/repartidor', 'panel de repartidor'], admin: ['/admin', 'administración'] }[r.d.rol] || ['/', 'la tienda'];
+  msg('msgNueva', 'Contraseña cambiada. Ya puedes iniciar sesión con la nueva.', true);
+  $('pie').innerHTML = `<a href="${destino[0]}">Ir a ${destino[1]} →</a>`;
+  $('guardar').style.display = 'none';
+};
+</script>
+</body>
+</html>

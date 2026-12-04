@@ -1,0 +1,13 @@
+# Caddy obtiene y renueva solo el certificado HTTPS (Let's Encrypt) para tu dominio.
+# Requisitos: el DNS del dominio apunta a este servidor y los puertos 80 y 443 están abiertos.
+{$DOMINIO} {
+	encode gzip zstd
+
+	request_body {
+		max_size 1MB
+	}
+
+	# Caddy añade la IP real del cliente a X-Forwarded-For (y descarta la que mande el cliente).
+	# La app usa esa IP para el límite de intentos de login (HAZMELACOMPRA_TRUST_PROXY=1).
+	reverse_proxy app:8000
+}

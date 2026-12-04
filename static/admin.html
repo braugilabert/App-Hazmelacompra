@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hazmelacompra · Administración</title>
+<style>
+  :root { --verde:#1f8a4c; --verde-osc:#166538; --fondo:#f5f7f6; --borde:#dfe5e1; --txt:#1b2a22; --rojo:#b3261e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--fondo); color:var(--txt); }
+  header { background:var(--verde-osc); color:#fff; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; position:sticky; top:0; z-index:5; }
+  header h1 { margin:0; font-size:1.15rem; }
+  main { max-width:960px; margin:0 auto; padding:16px; }
+  .card { background:#fff; border:1px solid var(--borde); border-radius:12px; padding:14px; margin-bottom:14px; }
+  .card h2, .card h3 { margin:0 0 10px; font-size:1.02rem; }
+  button { cursor:pointer; border:none; border-radius:8px; padding:7px 13px; font-size:.9rem; background:var(--verde); color:#fff; }
+  button.sec { background:#e8f3ec; color:var(--verde-osc); }
+  button.peligro { background:#f9e2df; color:var(--rojo); }
+  input, select { padding:7px 9px; border:1px solid var(--borde); border-radius:8px; font:inherit; min-width:0; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; }
+  .tabs button { background:#fff; color:var(--txt); border:1px solid var(--borde); }
+  .tabs button.on { background:var(--verde); color:#fff; border-color:var(--verde); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; }
+  .kpi { background:#fff; border:1px solid var(--borde); border-radius:12px; padding:12px; }
+  .kpi b { display:block; font-size:1.4rem; }
+  .kpi small, small, .vacio { color:#6b7a72; }
+  .fila { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+  .fila input[type=text], .fila input:not([type]) { flex:1 1 130px; }
+  .fila input[type=number] { width:90px; }
+  .fila input.corto { width:70px; flex:0 0 70px; }
+  .fila input.f-lat, .fila input.f-lon { width:110px; flex:0 0 110px; }
+  .check { display:inline-flex; align-items:center; gap:4px; font-size:.85rem; white-space:nowrap; }
+  .prod { border-top:1px solid var(--borde); padding-top:6px; margin-top:6px; }
+  .badge { display:inline-block; padding:1px 9px; border-radius:999px; font-size:.78rem; background:#fff3cd; }
+  .badge.ok { background:#d4f0dc; } .badge.off { background:#f5d6d2; }
+  .ped { border-top:1px solid var(--borde); padding:8px 0; cursor:pointer; }
+  .ped .det { display:none; padding:6px 0 0 8px; font-size:.9rem; }
+  .ped.abierto .det { display:block; }
+  .top { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  #login { max-width:340px; margin:60px auto; }
+  #login input { width:100%; margin:6px 0; }
+  #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#1b2a22; color:#fff; padding:9px 16px; border-radius:10px; display:none; z-index:10; max-width:90vw; }
+  #toast.err { background:var(--rojo); }
+</style>
+</head>
+<body>
+<header>
+  <h1>⚙️ Administración · Hazmelacompra</h1>
+  <button class="sec" id="salir" style="display:none">Salir</button>
+</header>
+
+<div id="login" class="card">
+  <h2>Acceso de administrador</h2>
+  <input id="email" type="email" placeholder="Email" autocomplete="username">
+  <input id="pass" type="password" placeholder="Contraseña" autocomplete="current-password">
+  <button id="entrar" style="width:100%">Entrar</button>
+  <p id="err" class="vacio"></p>
+  <p style="font-size:.85rem"><a href="/restablecer" style="color:var(--verde-osc)">¿Has olvidado tu contraseña?</a></p>
+</div>
+
+<main id="panel" style="display:none">
+  <div class="tabs" id="tabs"></div>
+  <div id="vista"></div>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const eur = n => Number(n).toFixed(2).replace('.', ',') + ' €';
+const etiqueta = e => ({ pendiente_pago: 'pendiente de pago', en_camino: 'en camino' }[e] || e);
+const TABS = [['resumen', 'Resumen'], ['pedidos', 'Pedidos'], ['repartidores', 'Repartidores'], ['catalogo', 'Tiendas y productos']];
+let token = ''; try { token = sessionStorage.getItem('admin_token') || ''; } catch (e) {}
+let tab = 'resumen';
+
+function aviso(msg, error = false) {
+  const t = $('toast'); t.textContent = msg; t.className = error ? 'err' : ''; t.style.display = 'block';
+  clearTimeout(aviso.t); aviso.t = setTimeout(() => t.style.display = 'none', 3500);
+}
+async function api(url, method = 'GET', body) {
+  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { salir(); throw new Error('Sesión caducada'); }
+  const data = r.status === 204 ? null : await r.json().catch(() => null);
+  if (!r.ok) {
+    const d = data && data.detail;
+    aviso(Array.isArray(d) ? 'Revisa los datos: hay campos no válidos' : (d || 'Error'), true);
+    return null;
+  }
+  return data ?? {};
+}
+function salir() {
+  try { sessionStorage.removeItem('admin_token'); } catch (e) {} token = '';
+  $('panel').style.display = 'none'; $('salir').style.display = 'none'; $('login').style.display = 'block';
+}
+async function entrar() {
+  if (!token) {
+    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: $('email').value.trim(), password: $('pass').value }) });
+    if (!r.ok) { $('err').textContent = r.status === 429 ? ((await r.json().catch(() => ({}))).detail || 'Demasiados intentos') : 'Email o contraseña incorrectos'; return; }
+    const d = await r.json();
+    if (d.rol !== 'admin') { $('err').textContent = 'Esta cuenta no es de administrador'; return; }
+    token = d.token;
+  }
+  const t = await api('/api/admin/resumen').catch(() => null);
+  if (!t) { token = ''; return; }
+  try { sessionStorage.setItem('admin_token', token); } catch (e) {}
+  $('login').style.display = 'none'; $('panel').style.display = 'block'; $('salir').style.display = 'inline-block';
+  $('err').textContent = ''; $('pass').value = '';
+  pintarTabs(); mostrar();
+}
+function pintarTabs() {
+  $('tabs').innerHTML = TABS.map(([k, n]) => `<button class="${k === tab ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('');
+}
+async function mostrar() { pintarTabs(); await ({ resumen, pedidos, repartidores, catalogo })[tab](); }
+
+// ------------------------------------------------------------------ Resumen
+async function resumen() {
+  const r = await api('/api/admin/resumen'); if (!r) return;
+  const estados = Object.entries(r.pedidos_por_estado);
+  $('vista').innerHTML = `
+    <div class="grid">
+      <div class="kpi"><small>Cobrado</small><b>${eur(r.cobrado)}</b></div>
+      <div class="kpi"><small>Clientes</small><b>${r.clientes}</b></div>
+      <div class="kpi"><small>Repartidores activos</small><b>${r.repartidores_activos}</b></div>
+      <div class="kpi"><small>Pedidos</small><b>${estados.reduce((n, [, v]) => n + v, 0)}</b></div>
+    </div>
+    <div class="card" style="margin-top:14px"><h3>Pedidos por estado</h3>
+      ${estados.length ? estados.map(([e, n]) => `<div class="fila"><span class="badge">${esc(etiqueta(e))}</span> <b>${n}</b></div>`).join('') : '<p class="vacio">Aún no hay pedidos.</p>'}
+      <small>"Cobrado" suma los pedidos pagados, incluidos los cancelados después de pagar (los reembolsos aún no están automatizados).</small>
+    </div>`;
+}
+
+// ------------------------------------------------------------------ Pedidos
+let filtroPedidos = '';
+async function pedidos() {
+  const r = await api('/api/admin/pedidos' + (filtroPedidos ? '?estado=' + filtroPedidos : '')); if (!r) return;
+  const estados = ['pendiente_pago', 'pendiente', 'recogiendo', 'en_camino', 'entregado', 'cancelado'];
+  $('vista').innerHTML = `<div class="card"><div class="fila"><h2 style="margin:0">Pedidos</h2>
+      <select id="filtro"><option value="">Todos</option>${estados.map(e => `<option value="${e}" ${e === filtroPedidos ? 'selected' : ''}>${esc(etiqueta(e))}</option>`).join('')}</select>
+      <small>Últimos 200</small></div>
+    ${r.length ? r.map(p => `<div class="ped" data-ped>
+      <div class="top"><span><b>#${esc(p.id)}</b> · ${esc(p.cliente)} <small>${esc(p.creado.replace('T', ' '))}</small></span>
+        <span><span class="badge">${esc(etiqueta(p.estado))}</span> <span class="badge ${p.pago_estado === 'pagado' ? 'ok' : ''}">${p.pago_estado === 'pagado' ? 'pagado' : 'sin pagar'}</span> <b>${eur(p.total)}</b></span></div>
+      <div class="det">📍 ${esc(p.direccion_entrega)} · ${esc(p.franja)} · ☎ ${esc(p.telefono)}${p.notas ? '<br>📝 ' + esc(p.notas) : ''}
+        ${p.paradas.map(par => `<div><b>${par.parada}. ${esc(par.tienda)}</b>: ${par.items.map(i => `${i.recogido ? '✅' : '⬜'} ${i.cantidad}× ${esc(i.nombre)}`).join(', ')}</div>`).join('')}
+        <small>Subtotal ${eur(p.subtotal)} + entrega ${eur(p.tarifa)}</small></div></div>`).join('') : '<p class="vacio">No hay pedidos.</p>'}</div>`;
+}
+
+// ------------------------------------------------------------------ Repartidores
+async function repartidores() {
+  const r = await api('/api/admin/usuarios?rol=repartidor'); if (!r) return;
+  $('vista').innerHTML = `
+    <div class="card"><h2>Nuevo repartidor</h2>
+      <div class="fila"><input id="rNombre" placeholder="Nombre"><input id="rEmail" type="email" placeholder="Email"><input id="rPass" type="password" placeholder="Contraseña (8+)" autocomplete="new-password"><button id="crearRep">Crear</button></div></div>
+    <div class="card"><h2>Repartidores</h2>
+      ${r.map(u => `<div class="fila" data-uid="${u.id}">
+        <span style="flex:1 1 200px"><b>${esc(u.nombre)}</b> <small>${esc(u.email)}</small></span>
+        <span class="badge ${u.activo ? 'ok' : 'off'}">${u.activo ? 'activo' : 'desactivado'}</span>
+        <button class="sec" data-act="clave">Nueva contraseña</button>
+        <button class="${u.activo ? 'peligro' : 'sec'}" data-act="${u.activo ? 'desactivar' : 'activar'}">${u.activo ? 'Desactivar' : 'Activar'}</button></div>`).join('') || '<p class="vacio">No hay repartidores.</p>'}</div>`;
+}
+
+// ------------------------------------------------------------------ Tiendas y productos
+async function catalogo() {
+  const r = await api('/api/admin/catalogo'); if (!r) return;
+  $('vista').innerHTML = `
+    <div class="card"><h2>Importar productos desde CSV</h2>
+      <p><small>Archivo UTF-8 con cabecera <b>nombre;precio;unidad</b>. Los precios admiten coma decimal. Los productos con el mismo nombre se actualizan; los demás se crean. No se eliminan productos.</small></p>
+      <div class="fila"><select id="csvTienda">${r.map(t => `<option value="${t.id}">${esc(t.nombre)}</option>`).join('')}</select>
+      <input id="csvArchivo" type="file" accept=".csv,text/csv"><button data-act="csv-preview">Ver vista previa</button></div>
+      <div id="csvResultado" aria-live="polite"></div></div>
+    <div class="card"><h2>Nueva tienda</h2>
+      <div class="fila" id="nuevaTienda"><input class="f-nombre" placeholder="Nombre"><input class="f-dir" placeholder="Dirección">
+        <input class="f-lat corto" type="number" step="any" placeholder="Lat"><input class="f-lon corto" type="number" step="any" placeholder="Lon"><button data-act="crear-tienda">Crear</button></div>
+      <small>Latitud y longitud se usan para ordenar la ruta de recogida (puedes copiarlas del menú contextual de Google Maps).</small></div>
+    ${r.map(t => `<div class="card" data-tid="${t.id}"><h3>${esc(t.nombre)} ${t.activo ? '' : '<span class="badge off">de baja</span>'}</h3>
+      <div class="fila"><input class="f-nombre" value="${esc(t.nombre)}"><input class="f-dir" value="${esc(t.direccion)}">
+        <input class="f-lat corto" type="number" step="any" value="${t.lat}"><input class="f-lon corto" type="number" step="any" value="${t.lon}">
+        <label class="check"><input type="checkbox" class="f-activo" ${t.activo ? 'checked' : ''}> Activa</label><button class="sec" data-act="guardar-tienda">Guardar</button></div>
+      ${t.productos.map(p => `<div class="fila prod" data-pid="${p.id}"><input class="f-nombre" value="${esc(p.nombre)}">
+        <input class="f-precio" type="number" step="0.01" min="0.01" value="${p.precio}" style="width:90px"><input class="f-unidad corto" value="${esc(p.unidad)}">
+        <label class="check"><input type="checkbox" class="f-activo" ${p.activo ? 'checked' : ''}> Activo</label><button class="sec" data-act="guardar-prod">Guardar</button></div>`).join('')}
+      <div class="fila prod" data-nuevo-prod><input class="f-nombre" placeholder="Nuevo producto"><input class="f-precio" type="number" step="0.01" min="0.01" placeholder="Precio" style="width:90px"><input class="f-unidad corto" value="ud"><button data-act="crear-prod">Añadir</button></div></div>`).join('')}`;
+}
+const num = v => v === '' ? NaN : Number(v);
+let csvPendiente = null;
+const cuerpoTienda = fila => ({ nombre: fila.querySelector('.f-nombre').value.trim(), direccion: fila.querySelector('.f-dir').value.trim(),
+  lat: num(fila.querySelector('.f-lat').value), lon: num(fila.querySelector('.f-lon').value), activo: fila.querySelector('.f-activo') ? fila.querySelector('.f-activo').checked : true });
+
+// ------------------------------------------------------------------ Eventos
+document.addEventListener('click', async e => {
+  const tabBtn = e.target.closest('[data-tab]'); if (tabBtn) { tab = tabBtn.dataset.tab; mostrar(); return; }
+  const ped = e.target.closest('[data-ped]'); if (ped) { ped.classList.toggle('abierto'); return; }
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const act = b.dataset.act, fila = b.closest('.fila'), card = b.closest('[data-tid]');
+  let r;
+  if (b.id === 'crearRep') return;
+  if (act === 'csv-preview') {
+    csvPendiente = null;
+    const archivo = $('csvArchivo').files[0];
+    if (!archivo) return aviso('Selecciona un archivo CSV', true);
+    if (archivo.size > 1000000) return aviso('El archivo supera 1 MB', true);
+    const cuerpo = { tienda_id: Number($('csvTienda').value), csv: await archivo.text(), aplicar: false };
+    r = await api('/api/admin/catalogo/importar', 'POST', cuerpo); if (!r) return;
+    if (r.errores.length) { $('csvResultado').innerHTML = `<p>No se ha importado nada:</p><ul>${r.errores.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`; return; }
+    csvPendiente = { ...cuerpo, vista_hash: r.vista_hash };
+    $('csvResultado').innerHTML = `<p>${r.filas.length} productos preparados:</p><ul>${r.filas.map(x => `<li>${esc(x.accion)}: ${esc(x.nombre)} · ${eur(x.precio)} / ${esc(x.unidad)}</li>`).join('')}</ul><button data-act="csv-aplicar">Aplicar importación</button>`;
+  } else if (act === 'csv-aplicar') {
+    if (!csvPendiente) return aviso('Prepara una nueva vista previa', true);
+    b.disabled = true;
+    try {
+      r = await api('/api/admin/catalogo/importar', 'POST', { ...csvPendiente, aplicar: true });
+      if (r && r.errores.length) { $('csvResultado').innerHTML = `<p>No se ha importado nada:</p><ul>${r.errores.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`; csvPendiente = null; }
+      else if (r && r.aplicado) { csvPendiente = null; aviso('Catálogo importado'); catalogo(); }
+    } finally { b.disabled = false; }
+  } else if (act === 'desactivar' || act === 'activar') {
+    r = await api('/api/admin/usuarios/' + fila.dataset.uid, 'PATCH', { activo: act === 'activar' });
+    if (r) { aviso(act === 'activar' ? 'Cuenta activada' : 'Cuenta desactivada y sesiones cerradas'); repartidores(); }
+  } else if (act === 'clave') {
+    const p = prompt('Nueva contraseña (mínimo 8 caracteres):'); if (!p) return;
+    r = await api('/api/admin/usuarios/' + fila.dataset.uid, 'PATCH', { password: p });
+    if (r) aviso('Contraseña cambiada y sesiones cerradas');
+  } else if (act === 'crear-tienda') {
+    const c = cuerpoTienda(fila); if (Number.isNaN(c.lat) || Number.isNaN(c.lon)) return aviso('Indica latitud y longitud', true);
+    r = await api('/api/admin/tiendas', 'POST', c); if (r) { aviso('Tienda creada'); catalogo(); }
+  } else if (act === 'guardar-tienda') {
+    const c = cuerpoTienda(fila); if (Number.isNaN(c.lat) || Number.isNaN(c.lon)) return aviso('Indica latitud y longitud', true);
+    r = await api('/api/admin/tiendas/' + card.dataset.tid, 'PUT', c); if (r) { aviso('Tienda guardada'); catalogo(); }
+  } else if (act === 'guardar-prod' || act === 'crear-prod') {
+    const body = { tienda_id: Number(card.dataset.tid), nombre: fila.querySelector('.f-nombre').value.trim(), precio: num(fila.querySelector('.f-precio').value),
+      unidad: fila.querySelector('.f-unidad').value.trim() || 'ud', activo: fila.querySelector('.f-activo') ? fila.querySelector('.f-activo').checked : true };
+    if (Number.isNaN(body.precio)) return aviso('Indica el precio', true);
+    r = act === 'crear-prod' ? await api('/api/admin/productos', 'POST', body) : await api('/api/admin/productos/' + fila.dataset.pid, 'PUT', body);
+    if (r) { aviso(act === 'crear-prod' ? 'Producto añadido' : 'Producto guardado'); catalogo(); }
+  }
+});
+document.addEventListener('click', async e => {
+  if (e.target.id !== 'crearRep') return;
+  const r = await api('/api/admin/repartidores', 'POST', { nombre: $('rNombre').value.trim(), email: $('rEmail').value.trim(), password: $('rPass').value });
+  if (r) { aviso('Repartidor creado'); repartidores(); }
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'filtro') { filtroPedidos = e.target.value; pedidos(); }
+  if (['csvArchivo', 'csvTienda'].includes(e.target.id)) { csvPendiente = null; $('csvResultado').innerHTML = ''; }
+});
+$('entrar').onclick = entrar;
+$('pass').addEventListener('keydown', e => e.key === 'Enter' && entrar());
+$('salir').onclick = async () => { await api('/api/logout', 'POST').catch(() => {}); salir(); };
+if (token) entrar();
+</script>
+</body>
+</html>

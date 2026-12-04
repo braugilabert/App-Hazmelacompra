@@ -1,0 +1,10 @@
+.env
+__pycache__/
+*.pyc
+*.db
+*.db-wal
+*.db-shm
+*.db.gz
+copias/
+.deps/
+.recuperacion-claude/
