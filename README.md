@@ -2,6 +2,10 @@
 
 Lista de la compra de varios supermercados/tiendas y una sola entrega a domicilio.
 
+## Vista previa
+
+![Vista previa de Hazmelacompra](docs/hazmelacompra-cliente.png)
+
 > **Estado: prototipo, no apto todavía para cobrar pedidos reales.** Los reembolsos no están automatizados y los cambios de Stripe solo se han probado con una pasarela simulada. Las sesiones creadas por versiones anteriores requieren revisión manual. Los catálogos y precios son de ejemplo. Usa únicamente el modo demo o claves de prueba hasta completar las pruebas y los reembolsos.
 
 ## Arrancar
